@@ -11,12 +11,13 @@ const (
     LTM
     MTR
     RTR
-    SUB
-    JUMP_LESS
-    MTRK
-    RTMK
-    JMP
+    RTM
     SUM
+    DIV10
+    MOD10
+    LESS
+    JUMP_EQ
+    JMP
 )
 
 //Imitation of Arithmetic Logic Unit
@@ -35,8 +36,8 @@ func (a *ALU) ToString() string {
 // Mutex is needed to eliminate race conditions
 type Pipeline struct {
 	Pipe []uint32
-    M3 bool
-    M4 bool
+    M3 bool //MOVE 3
+    M4 bool //MOVE 4
     Alu []ALU
     Mtx sync.Mutex
 }
@@ -117,10 +118,7 @@ func (p *Pipeline) GetReadOpsD1(stage int) (r_adr uint16, skip bool) {
     skip = true
     opcode := p.FetchOpcode(stage)
     switch opcode {
-    case RTR, MTRK:
-        r_adr = p.DecodeAdrR2(stage)
-        skip = false
-    case SUB, JUMP_LESS, SUM, RTMK:
+    case RTR, RTM, SUM, DIV10, MOD10, LESS, JUMP_EQ:
         r_adr = p.DecodeAdrR1(stage)
         skip = false
     }
@@ -132,7 +130,7 @@ func (p *Pipeline) GetReadOpsD2(stage int) (adr_m, adr_r uint16, skip bool) {
     adr_m, adr_r, skip = 0, 0, true
     opcode := p.FetchOpcode(stage)
     switch opcode {
-    case SUB, JUMP_LESS, SUM:
+    case LESS, JUMP_EQ, SUM:
         adr_r = p.DecodeAdrR2(stage)
         skip = false
     case MTR:
@@ -143,18 +141,19 @@ func (p *Pipeline) GetReadOpsD2(stage int) (adr_m, adr_r uint16, skip bool) {
 }
 
 func (p *Pipeline) GetWriteOps(stage int) (adr_m, adr_r uint16, skip bool) {
-    adr_m, adr_r, skip = 0, 0, true
+    adr_m, adr_r, skip = 0, 0, false 
     opcode := p.FetchOpcode(stage)
     switch opcode {
-    case LTM:
+    case LTM, RTM:
         adr_m = p.DecodeAdrM(stage)
-        skip = false
-    case MTR, RTR, MTRK, RTMK:
+    case MTR:
         adr_r = p.DecodeAdrR1(stage)
-        skip = false
-    case SUB, SUM:
+    case LESS, SUM:
         adr_r = p.DecodeAdrR3(stage)
-        skip = false
+    case RTR, DIV10, MOD10:
+        adr_r = p.DecodeAdrR2(stage)
+    default:
+        skip = true
     }
     return
 }
@@ -182,6 +181,10 @@ func commandToString(cmd uint32) string {
         lit := cmd & 0x000FFC00 >> 10
         adr_m := cmd & 0x000003FF 
         return fmt.Sprintf("LTM %v %v", strconv.Itoa(int(lit)), strconv.Itoa(int(adr_m)))
+    case RTM:
+        adr_r := cmd & 0x000F0000>>16 
+        adr_m := cmd & 0x000003FF 
+        return fmt.Sprintf("RTM %v %v", strconv.Itoa(int(adr_r)), strconv.Itoa(int(adr_m)))
     case MTR:
         adr_r := cmd & 0x000F0000>>16 
         adr_m := cmd & 0x000003FF 
@@ -190,32 +193,34 @@ func commandToString(cmd uint32) string {
         adr_r1 := cmd & 0x000F0000>>16 
         adr_r2 := cmd & 0x0000F000>>12 
         return fmt.Sprintf("RTR %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)))
-    case SUB:
-        adr_r1 := cmd & 0x000F0000>>16 
-        adr_r2 := cmd & 0x0000F000>>12 
-        adr_r3 := cmd & 0x00000F00>>8
-        return fmt.Sprintf("SUB %v %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)), strconv.Itoa(int(adr_r3)))
-    case JUMP_LESS:
-        adr_r1 := cmd & 0x000F0000>>16 
-        adr_r2 := cmd & 0x0000F000>>12 
-        adr_m := cmd & 0x000003FF
-        return fmt.Sprintf("JUMP_LESS %v %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)), strconv.Itoa(int(adr_m)))
-    case MTRK:
-        adr_r1 := cmd & 0x000F0000>>16 
-        adr_r2 := cmd & 0x0000F000>>12 
-        return fmt.Sprintf("MTRK %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)))
-    case RTMK:
-        adr_r1 := cmd & 0x000F0000>>16 
-        adr_r2 := cmd & 0x0000F000>>12 
-        return fmt.Sprintf("RTMK %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)))
-    case JMP:
-        adr_to_jmp := cmd & 0x000003FF
-        return fmt.Sprintf("JMP %v", adr_to_jmp)
     case SUM:
         adr_r1 := cmd & 0x000F0000>>16 
         adr_r2 := cmd & 0x0000F000>>12 
         adr_r3 := cmd & 0x00000F00>>8
         return fmt.Sprintf("SUM %v %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)), strconv.Itoa(int(adr_r3)))
+    case JUMP_EQ:
+        adr_r1 := cmd & 0x000F0000>>16 
+        adr_r2 := cmd & 0x0000F000>>12 
+        adr_m := cmd & 0x000003FF
+        return fmt.Sprintf("JUMP_EQ %v %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)), strconv.Itoa(int(adr_m)))
+    case LESS:
+        adr_r1 := cmd & 0x000F0000>>16 
+        adr_r2 := cmd & 0x0000F000>>12 
+        adr_r3 := cmd & 0x00000F00>>8
+        return fmt.Sprintf("LESS %v %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)), strconv.Itoa(int(adr_r3)))
+    case MOD10:
+        adr_r1 := cmd & 0x000F0000>>16 
+        adr_r2 := cmd & 0x0000F000>>12 
+        return fmt.Sprintf("MOD10 %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)))
+
+    case DIV10:
+        adr_r1 := cmd & 0x000F0000>>16 
+        adr_r2 := cmd & 0x0000F000>>12 
+        return fmt.Sprintf("DIV10 %v %v", strconv.Itoa(int(adr_r1)), strconv.Itoa(int(adr_r2)))
+
+    case JMP:
+        adr_to_jmp := cmd & 0x000003FF
+        return fmt.Sprintf("JMP %v", adr_to_jmp)
     }
     return ""
 }

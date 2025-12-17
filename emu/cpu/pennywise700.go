@@ -25,7 +25,6 @@ const (
     JMP
 )
 
-
 type Pennywise700 struct {
 	//memory of commands
 	cmd_mem  [1024]uint32
@@ -222,15 +221,20 @@ func (p *Pennywise700) stageFour() {
 
     //execute command with alu
     switch opCode{
-    case LTM:
-        adr_m1 := p.pipeline.DecodeAdrM(stage) 
-        p.mem[adr_m1] = p.pipeline.Alu[stage].Res
+    case LTM, RTM:
+        adr_m := p.pipeline.DecodeAdrM(stage) 
+        p.mem[adr_m] = p.pipeline.Alu[stage].Res
         p.pc += 1
 
-    case MTR, RTR:
+    case MTR:
         adr_r1 := p.pipeline.DecodeAdrR1(stage)
         p.RF[adr_r1] = p.pipeline.Alu[stage].Res
         p.pc += 1 
+
+    case RTR, DIV10, MOD10:
+        adr_r2 := p.pipeline.DecodeAdrR2(stage)
+        p.RF[adr_r2] = p.pipeline.Alu[stage].Res
+        p.pc += 1
 
     case LESS, SUM:
         adr_r3 := p.pipeline.DecodeAdrR3(stage)
@@ -254,6 +258,7 @@ func (p *Pennywise700) stageFour() {
     default:
         p.pc += 1
     }
+
     if p.DebugMode {
         fmt.Printf("\nWRITEBACK\nOpCode: %v\nALU:\n %v\n", p.pipeline.CommandToString(stage), p.pipeline.Alu[stage].ToString())
     }

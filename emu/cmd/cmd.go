@@ -41,26 +41,13 @@ func Run(p *cpu.Pennywise700) {
 func Debug(p *cpu.Pennywise700) {
     fmt.Println("Enter - step for next command\nq - to exit")
     var arg string = "s"
-    commands := map[uint32]string{
-        0x0: "NOP",
-        0x1: "LTM",
-        0x2: "MTR",
-        0x3: "RTR",
-        0x4: "SUB",
-        0x5: "JUMP_LESS",
-        0x6: "MTRK",
-        0x7: "RTMK",
-        0x8: "JMP",       
-        0x9: "SUM",     
-    }
     for { 
         fmt.Scanln(&arg)
         switch(arg) {
         default:
             fmt.Println("PC:", p.GetPc())
-            cmd_mem := p.GetCommands()
-            fmt.Println("Commands [0:10]", cmd_mem[0:10])
-            fmt.Println("Cur command", commands[p.GetCurCommand()>>20])
+            //cmd_mem := p.GetCommands()
+            //fmt.Println("Commands [0:10]", cmd_mem[0:10])
             p.EmulateCycle()
             fmt.Println("Cycle Results:")
             mem := p.GetMem()
